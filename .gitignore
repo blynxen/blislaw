@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.db
+.env
+.mcp.json
+node_modules/
+dist/
+.pytest_cache/
+legal_data.db

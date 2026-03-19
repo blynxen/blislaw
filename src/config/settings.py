@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     # API / LLM
     openai_api_key: str = ""
     anthropic_api_key: str = ""
+    deepseek_api_key: str = ""
     default_model: str = "gpt-4o"
     request_timeout: int = 60
     max_retries: int = 3

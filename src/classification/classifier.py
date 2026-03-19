@@ -1,6 +1,6 @@
 """
-Fase 4 - Núcleo de classificação e roteamento inteligente.
-Pipeline híbrido: regras → modelo supervisionado → LLM fallback.
+Fase 4 - Nucleo de classificacao e roteamento inteligente.
+Pipeline hibrido: regras -> modelo supervisionado -> LLM fallback.
 """
 import re
 import logging
@@ -9,49 +9,49 @@ from src.schemas.models import TipoQuestao, RamoJuridico, FonteJuridica, NivelTa
 
 logger = logging.getLogger(__name__)
 
-# ── Dicionários de palavras-chave por ramo ───────────────────────────────────
+# ── Dicionarios de palavras-chave por ramo ───────────────────────────────────
 
 KEYWORDS_RAMO: Dict[RamoJuridico, list] = {
     RamoJuridico.PENAL: [
-        "crime", "delito", "pena", "reclusão", "detenção", "dolo", "culpa",
+        "crime", "delito", "pena", "reclusao", "detencao", "dolo", "culpa",
         "tipicidade", "antijuridicidade", "culpabilidade", "CP", "CPP",
-        "inquérito", "denúncia", "réu", "absolvição", "condenação",
+        "inquerito", "denuncia", "reu", "absolvicao", "condenacao",
     ],
     RamoJuridico.CIVEL: [
-        "contrato", "obrigação", "responsabilidade civil", "dano", "indenização",
-        "posse", "propriedade", "usucapião", "CC", "CPC", "autor", "réu civil",
-        "prescrição", "decadência", "negócio jurídico",
+        "contrato", "obrigacao", "responsabilidade civil", "dano", "indenizacao",
+        "posse", "propriedade", "usucapiao", "CC", "CPC", "autor", "reu civil",
+        "prescricao", "decadencia", "negocio juridico",
     ],
     RamoJuridico.ADMINISTRATIVO: [
-        "administração pública", "ato administrativo", "licitação", "concurso",
-        "servidor público", "improbidade", "poder de polícia", "autarquia",
+        "administracao publica", "ato administrativo", "licitacao", "concurso",
+        "servidor publico", "improbidade", "poder de policia", "autarquia",
         "Lei 8.112", "Lei 8.666", "Lei 14.133", "processo administrativo",
     ],
     RamoJuridico.CONSTITUCIONAL: [
-        "constituição", "CF/88", "direito fundamental", "mandado de segurança",
+        "constituicao", "CF/88", "direito fundamental", "mandado de seguranca",
         "habeas corpus", "ADI", "ADC", "ADPF", "STF", "controle de constitucionalidade",
     ],
     RamoJuridico.TRIBUTARIO: [
-        "tributo", "imposto", "taxa", "contribuição", "CTN", "ICMS", "ISS",
-        "IR", "fisco", "lançamento tributário", "isenção", "imunidade tributária",
+        "tributo", "imposto", "taxa", "contribuicao", "CTN", "ICMS", "ISS",
+        "IR", "fisco", "lancamento tributario", "isencao", "imunidade tributaria",
     ],
 }
 
 KEYWORDS_FONTE: Dict[FonteJuridica, list] = {
-    FonteJuridica.JURISPRUDENCIA: ["acórdão", "súmula", "STF", "STJ", "TRF", "TJ", "julgado", "ementa"],
-    FonteJuridica.LEGISLACAO: ["art.", "artigo", "lei", "decreto", "código", "medida provisória"],
+    FonteJuridica.JURISPRUDENCIA: ["acordao", "sumula", "STF", "STJ", "TRF", "TJ", "julgado", "ementa"],
+    FonteJuridica.LEGISLACAO: ["art.", "artigo", "lei", "decreto", "codigo", "medida provisoria"],
     FonteJuridica.DOUTRINA: ["doutrina", "segundo", "autor", "professor", "obra", "manual"],
-    FonteJuridica.INTERPRETACAO_JURIDICA: ["interprete", "hermenêutica", "LINDB", "princípio", "analogia"],
+    FonteJuridica.INTERPRETACAO_JURIDICA: ["interprete", "hermeneutica", "LINDB", "principio", "analogia"],
 }
 
 KEYWORDS_NIVEL: Dict[NivelTarefa, list] = {
-    NivelTarefa.COMPREENSAO: ["o que é", "define", "conceito", "significa", "qual o"],
+    NivelTarefa.COMPREENSAO: ["o que e", "define", "conceito", "significa", "qual o"],
     NivelTarefa.ANALISE: ["analise", "compare", "distinga", "diferencie", "identifique"],
-    NivelTarefa.RACIOCINIO: ["aplique", "resolva", "caso concreto", "hipótese", "decida"],
+    NivelTarefa.RACIOCINIO: ["aplique", "resolva", "caso concreto", "hipotese", "decida"],
     NivelTarefa.GERACAO: ["elabore", "redija", "formule", "construa", "crie"],
 }
 
-CONFIDENCE_THRESHOLD = 0.45  # abaixo disso → fallback LLM
+CONFIDENCE_THRESHOLD = 0.45  # abaixo disso -> fallback LLM
 
 
 # ── Motor de regras ──────────────────────────────────────────────────────────
@@ -75,7 +75,7 @@ def _score_by_keywords(text: str, keyword_map: Dict) -> Tuple[any, float]:
 
 
 def _detect_tipo(text: str) -> Tuple[TipoQuestao, float]:
-    """Detecta tipo da questão por padrão estrutural."""
+    """Detecta tipo da questao por padrao estrutural."""
     if re.search(r"\b[A-E]\)", text) or "alternativa" in text.lower():
         return TipoQuestao.MULTIPLA_ESCOLHA, 0.90
     if any(w in text.lower() for w in ["discorra", "explique", "disserte", "redija"]):
@@ -87,8 +87,8 @@ def _detect_tipo(text: str) -> Tuple[TipoQuestao, float]:
 
 class QuestionClassifier:
     """
-    Classifica questões jurídicas em tipo, ramo, fonte e nível.
-    Usa regras como camada primária; sinaliza baixa confiança para fallback LLM.
+    Classifica questoes juridicas em tipo, ramo, fonte e nivel.
+    Usa regras como camada primaria; sinaliza baixa confianca para fallback LLM.
     """
 
     def classify(self, text: str) -> Dict:
@@ -97,7 +97,7 @@ class QuestionClassifier:
         fonte, conf_fonte = _score_by_keywords(text, KEYWORDS_FONTE)
         nivel, conf_nivel = _score_by_keywords(text, KEYWORDS_NIVEL)
 
-        # Defaults seguros quando keywords não batem
+        # Defaults seguros quando keywords nao batem
         ramo = ramo or RamoJuridico.OUTROS
         fonte = fonte or FonteJuridica.LEGISLACAO
         nivel = nivel or NivelTarefa.COMPREENSAO
@@ -124,8 +124,8 @@ class QuestionClassifier:
 
         if needs_llm_fallback:
             logger.warning(
-                "Classificação abaixo do limiar (%.2f < %.2f). "
-                "Marcar para revisão LLM: %.80s...",
+                "Classificacao abaixo do limiar (%.2f < %.2f). "
+                "Marcar para revisao LLM: %.80s...",
                 avg_confidence, CONFIDENCE_THRESHOLD, text,
             )
 
@@ -133,8 +133,8 @@ class QuestionClassifier:
 
     def route(self, classification: Dict) -> str:
         """
-        Retorna o nome da cadeia de resolução adequada ao perfil da questão.
-        Usado pelo motor de resolução (Fase 5).
+        Retorna o nome da cadeia de resolucao adequada ao perfil da questao.
+        Usado pelo motor de resolucao (Fase 5).
         """
         ramo = classification.get("ramo")
         tipo = classification.get("tipo")
@@ -144,3 +144,7 @@ class QuestionClassifier:
         if use_rag:
             chain += "_rag"
         return chain
+
+
+# Backward-compatible alias
+RuleBasedClassifier = QuestionClassifier

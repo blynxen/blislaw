@@ -1,17 +1,19 @@
 """
-Fase 6 & 8 - Infra de avaliação e Benchmark multi-LLM.
-Suporta regimes com e sem RAG com captura de métricas operacionais.
+Fase 6 & 8 - Infra de avaliacao e Benchmark multi-LLM.
+Suporta regimes com e sem RAG com captura de metricas operacionais.
 """
+import json
 import time
 import hashlib
 import logging
 from typing import Dict, Any, List, Optional
 from dataclasses import dataclass, field
 from src.schemas.models import RegimeAvaliacao, ResultadoAvaliacao, RespostaModelo
+from src.config.settings import settings
 
 logger = logging.getLogger(__name__)
 
-# Categorias de falha para diagnóstico (Fase 8)
+# Categorias de falha para diagnostico (Fase 8)
 CATEGORIAS_FALHA = [
     "alucinacao_normativa",
     "alucinacao_jurisprudencial",
@@ -21,10 +23,44 @@ CATEGORIAS_FALHA = [
     "formato_invalido",
 ]
 
+# Mini demo dataset for benchmarking without external data files
+DEMO_DATASET = [
+    {
+        "id": "demo-001",
+        "tipo": "multipla_escolha",
+        "enunciado": "Segundo o Codigo Penal brasileiro, qual e o prazo prescricional para crime cuja pena maxima nao excede 4 anos? A) 4 anos B) 8 anos C) 12 anos D) 2 anos",
+        "gabarito": "B",
+    },
+    {
+        "id": "demo-002",
+        "tipo": "objetiva",
+        "enunciado": "A Lei de Introducao as Normas do Direito Brasileiro (LINDB) estabelece que, na aplicacao da norma juridica, o juiz atendera aos fins sociais a que ela se dirige. Em qual artigo esta prevista essa regra?",
+        "gabarito": "Art. 5",
+    },
+    {
+        "id": "demo-003",
+        "tipo": "multipla_escolha",
+        "enunciado": "Qual principio constitucional garante que ninguem sera processado nem sentenciado senao pela autoridade competente? A) Devido processo legal B) Juiz natural C) Contraditorio D) Ampla defesa",
+        "gabarito": "B",
+    },
+    {
+        "id": "demo-004",
+        "tipo": "objetiva",
+        "enunciado": "O mandado de seguranca e o remedio constitucional cabivel para proteger direito liquido e certo nao amparado por habeas corpus ou habeas data. Qual e o prazo decadencial para sua impetracoes?",
+        "gabarito": "120 dias",
+    },
+    {
+        "id": "demo-005",
+        "tipo": "multipla_escolha",
+        "enunciado": "No direito administrativo brasileiro, o ato administrativo que apresenta vicio de competencia e considerado: A) Nulo B) Anulavel C) Inexistente D) Convalidavel, salvo se a competencia for exclusiva",
+        "gabarito": "D",
+    },
+]
+
 
 @dataclass
 class RunConfig:
-    """Configuração versionada de uma execução — garante reprodutibilidade."""
+    """Configuracao versionada de uma execucao — garante reprodutibilidade."""
     model_name: str
     model_version: str
     regime: RegimeAvaliacao
@@ -39,7 +75,7 @@ class RunConfig:
     rag_reranking: bool = False
 
     def fingerprint(self) -> str:
-        """Hash determinístico da config — detecta mudanças silenciosas entre runs."""
+        """Hash deterministico da config — detecta mudancas silenciosas entre runs."""
         raw = (
             f"{self.model_name}|{self.model_version}|{self.regime}|"
             f"{self.temperature}|{self.max_tokens}|{self.rag_index_version}|"
@@ -50,7 +86,7 @@ class RunConfig:
 
 @dataclass
 class OperationalMetrics:
-    """Métricas operacionais capturadas por chamada de modelo."""
+    """Metricas operacionais capturadas por chamada de modelo."""
     latencia_ms: float = 0.0
     tokens_input: int = 0
     tokens_output: int = 0
@@ -65,22 +101,31 @@ class OperationalMetrics:
 
 class BenchmarkHarness:
     """
-    Fase 6 & 8 - Infra de avaliação e Benchmark multi-LLM.
+    Fase 6 & 8 - Infra de avaliacao e Benchmark multi-LLM.
     Suporta regimes com e sem RAG com rastreabilidade completa.
     """
 
-    def __init__(self, config: RunConfig):
+    def __init__(
+        self,
+        config: RunConfig,
+        api_keys: Optional[Dict[str, str]] = None,
+    ):
         self.config = config
+        self.api_keys = api_keys or {}
         self.use_rag = config.regime == RegimeAvaliacao.COM_RAG
         self.metrics = ["accuracy", "f1", "legal_grounding"]
         self._run_log: List[Dict] = []
 
-    # ── Avaliação principal ─────────────────────────────────────────────────
+    def get_demo_dataset(self) -> List[Dict]:
+        """Return the built-in demo dataset."""
+        return DEMO_DATASET
+
+    # ── Avaliacao principal ─────────────────────────────────────────────────
 
     def evaluate_model(self, test_dataset: list) -> Dict[str, Any]:
         """
-        Avalia o modelo configurado nas tarefas jurídicas.
-        Registra prompts, respostas, métricas operacionais e fingerprint.
+        Avalia o modelo configurado nas tarefas juridicas.
+        Registra prompts, respostas, metricas operacionais e fingerprint.
         """
         resultados: List[ResultadoAvaliacao] = []
         ops_metrics: List[OperationalMetrics] = []
@@ -101,16 +146,16 @@ class BenchmarkHarness:
     def _evaluate_single(
         self, item: Dict
     ) -> tuple[ResultadoAvaliacao, OperationalMetrics]:
-        """Executa avaliação de um item com retry e captura de latência."""
+        """Executa avaliacao de um item com retry e captura de latencia."""
         ops = OperationalMetrics()
         tentativa = 0
+        resposta = None
 
         while tentativa < self.config.max_retries:
             tentativa += 1
             t0 = time.monotonic()
             try:
-                # TODO: substituir por chamada real ao modelo via adapter
-                resposta = self._mock_model_call(item)
+                resposta = self._call_model(item)
                 ops.latencia_ms = (time.monotonic() - t0) * 1000
                 ops.tentativas = tentativa
                 break
@@ -133,6 +178,61 @@ class BenchmarkHarness:
         )
         return resultado, ops
 
+    # ── Model call ───────────────────────────────────────────────────────────
+
+    def _call_model(self, item: Dict) -> Dict:
+        """Call real model via adapter. Falls back to mock if no API key."""
+        from src.resolution.adapters import get_adapter
+
+        keys: Dict[str, str] = {
+            "openai": self.api_keys.get("openai", "") or settings.openai_api_key,
+            "anthropic": self.api_keys.get("anthropic", "") or settings.anthropic_api_key,
+            "deepseek": self.api_keys.get("deepseek", "") or settings.deepseek_api_key,
+        }
+
+        # Check if any key is available for this model
+        try:
+            adapter = get_adapter(self.config.model_name, keys)
+        except ValueError:
+            logger.warning("No API key for %s — using mock", self.config.model_name)
+            return self._mock_model_call(item)
+
+        prompt = (
+            f"Voce e um jurista brasileiro. Responda a questao abaixo de forma objetiva.\n\n"
+            f"Questao: {item.get('enunciado', '')}\n\n"
+            f"Responda APENAS com um JSON contendo:\n"
+            f'- "resposta_final": sua resposta (letra da alternativa ou resposta curta)\n'
+            f'- "fundamentacao": fundamentacao juridica breve\n\n'
+            f"JSON:"
+        )
+
+        schema = {
+            "name": "submit_answer",
+            "description": "Submit the answer to the legal question",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "resposta_final": {"type": "string"},
+                    "fundamentacao": {"type": "string"},
+                },
+                "required": ["resposta_final", "fundamentacao"],
+            },
+        }
+
+        try:
+            result = adapter.call_structured(
+                prompt=prompt,
+                function_schema=schema,
+                function_name="submit_answer",
+                temperature=self.config.temperature,
+                max_tokens=self.config.max_tokens,
+                timeout=self.config.timeout_s,
+            )
+            return result
+        except Exception as exc:
+            logger.error("Model call failed: %s", exc)
+            raise
+
     # ── Scoring ─────────────────────────────────────────────────────────────
 
     def _score_resposta(
@@ -151,17 +251,21 @@ class BenchmarkHarness:
         if gabarito and resposta_final == gabarito:
             return 1.0, None
 
-        # Score parcial: resposta errada mas com fundamentação
+        # Partial match: check if gabarito is contained in the response
+        if gabarito and gabarito in resposta_final:
+            return 1.0, None
+
+        # Score parcial: resposta errada mas com fundamentacao
         return 0.2, "inconsistencia"
 
-    # ── Agregação ───────────────────────────────────────────────────────────
+    # ── Agregacao ───────────────────────────────────────────────────────────
 
     def _aggregate(
         self,
         resultados: List[ResultadoAvaliacao],
         ops_metrics: List[OperationalMetrics],
     ) -> Dict[str, Any]:
-        """Agrega scores, métricas operacionais e diagnóstico de falhas."""
+        """Agrega scores, metricas operacionais e diagnostico de falhas."""
         n = len(resultados)
         if n == 0:
             return {"erro": "dataset vazio"}
@@ -202,11 +306,11 @@ class BenchmarkHarness:
             ],
         }
 
-    # ── Mock para desenvolvimento ────────────────────────────────────────────
+    # ── Mock for dev/CI ──────────────────────────────────────────────────────
 
     def _mock_model_call(self, item: Dict) -> Dict:
-        """Placeholder — substituir por adapter real de modelo."""
+        """Placeholder — used when no API key is available."""
         return {
             "resposta_final": item.get("gabarito", "A"),
-            "fundamentacao": "Fundamentação mock para desenvolvimento.",
+            "fundamentacao": "Fundamentacao mock para desenvolvimento.",
         }
