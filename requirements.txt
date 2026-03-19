@@ -1,0 +1,11 @@
+fastapi==0.103.1
+uvicorn==0.23.2
+pydantic==2.3.0
+pydantic-settings==2.0.3
+langchain==0.0.300
+pytest==7.4.2
+sqlalchemy==2.0.20
+httpx==0.24.1
+openai>=1.0.0
+faiss-cpu>=1.7.4
+numpy>=1.24.0
